@@ -1,10 +1,23 @@
 import AppKit
 
-var promptText: String? = nil
-var listLines: Int? = nil
-var isAtBottom = false
 var caseInsensitive = false
 var monitorIndex: Int? = nil
+
+extension NSColor {
+    convenience init?(hex: String?) {
+        guard let hex = hex, !hex.isEmpty else { return nil }
+        let hexSanitized = hex.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(
+            of: "#", with: "")
+        var rgb: UInt64 = 0
+        guard Scanner(string: hexSanitized).scanHexInt64(&rgb) else { return nil }
+        self.init(
+            red: CGFloat((rgb & 0xFF0000) >> 16) / 255.0,
+            green: CGFloat((rgb & 0x00FF00) >> 8) / 255.0,
+            blue: CGFloat(rgb & 0x0000FF) / 255.0,
+            alpha: 1.0
+        )
+    }
+}
 
 let args = CommandLine.arguments
 
@@ -12,23 +25,36 @@ if args.contains("-v") {
     print("true-dmenu 0.1")
     exit(0)
 }
+
 if let pIndex = args.firstIndex(of: "-p"), pIndex + 1 < args.count {
     promptText = args[pIndex + 1]
 }
 if let lIndex = args.firstIndex(of: "-l"), lIndex + 1 < args.count,
-   let lines = Int(args[lIndex + 1])
+    let lines = Int(args[lIndex + 1])
 {
     listLines = lines
 }
+
+if let nbIndex = args.firstIndex(of: "-nb"), nbIndex + 1 < args.count {
+    colors[.norm] = (fg: colors[.norm]?.fg ?? "", bg: args[nbIndex + 1])
+}
+if let sbIndex = args.firstIndex(of: "-sb"), sbIndex + 1 < args.count {
+    colors[.sel] = (fg: colors[.sel]?.fg ?? "", bg: args[sbIndex + 1])
+}
+if let nfIndex = args.firstIndex(of: "-nf"), nfIndex + 1 < args.count {
+    colors[.norm] = (fg: args[nfIndex + 1], bg: colors[.norm]?.bg ?? "")
+}
+if let sfIndex = args.firstIndex(of: "-sf"), sfIndex + 1 < args.count {
+    colors[.sel] = (fg: args[sfIndex + 1], bg: colors[.sel]?.bg ?? "")
+}
+
 if args.contains("-b") {
-    isAtBottom = true
+    topbar = false
 }
 if args.contains("-i") {
     caseInsensitive = true
 }
-if let mIndex = args.firstIndex(of: "-m"), mIndex + 1 < args.count,
-   let m = Int(args[mIndex + 1])
-{
+if let mIndex = args.firstIndex(of: "-m"), mIndex + 1 < args.count, let m = Int(args[mIndex + 1]) {
     monitorIndex = m
 }
 
@@ -51,15 +77,11 @@ let screenFrame = activeScreen.frame
 let dynamicMenuBarHeight = screenFrame.maxY - activeScreen.visibleFrame.maxY
 let windowHeight: CGFloat = dynamicMenuBarHeight
 
-let initialY = isAtBottom ? screenFrame.minY : screenFrame.maxY - windowHeight
+let initialY = topbar ? (screenFrame.maxY - windowHeight) : screenFrame.minY
 
 let window = BorderlessWindow(
     contentRect: NSRect(
-        x: screenFrame.minX,
-        y: initialY,
-        width: screenFrame.width,
-        height: windowHeight
-    ),
+        x: screenFrame.minX, y: initialY, width: screenFrame.width, height: windowHeight),
     styleMask: [.borderless],
     backing: .buffered,
     defer: false
@@ -67,17 +89,39 @@ let window = BorderlessWindow(
 
 window.level = .statusBar
 window.isOpaque = false
-window.backgroundColor = .clear
 
-let visualEffectView = NSVisualEffectView()
-visualEffectView.material = .popover
-visualEffectView.blendingMode = .behindWindow
-visualEffectView.state = .active
-window.contentView = visualEffectView
+let normBgColor = NSColor(hex: colors[.norm]?.bg)
+let normFgColor = NSColor(hex: colors[.norm]?.fg) ?? .labelColor
+
+window.backgroundColor = normBgColor ?? .clear
+
+let containerView = NSView()
+
+if normBgColor == nil {
+    let visualEffectView = NSVisualEffectView()
+    visualEffectView.material = .popover
+    visualEffectView.blendingMode = .behindWindow
+    visualEffectView.state = .active
+    window.contentView = visualEffectView
+    
+    containerView.translatesAutoresizingMaskIntoConstraints = false
+    visualEffectView.addSubview(containerView)
+    
+    NSLayoutConstraint.activate([
+        containerView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+        containerView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+        containerView.topAnchor.constraint(equalTo: visualEffectView.topAnchor),
+        containerView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+    ])
+} else {
+    window.contentView = containerView
+}
 
 var notchRect: NSRect? = nil
 if #available(macOS 12.0, *) {
-    if let leftArea = activeScreen.auxiliaryTopLeftArea, let rightArea = activeScreen.auxiliaryTopRightArea {
+    if let leftArea = activeScreen.auxiliaryTopLeftArea,
+        let rightArea = activeScreen.auxiliaryTopRightArea
+    {
         let notchX = leftArea.width - 12
         let notchWidth = screenFrame.width - leftArea.width - rightArea.width + 24
         notchRect = NSRect(x: notchX, y: 0, width: notchWidth, height: windowHeight)
@@ -87,7 +131,7 @@ if #available(macOS 12.0, *) {
 class MenuLayoutView: NSView {
     var spacing: CGFloat = 8
     var notch: NSRect?
-    var listLines: Int?
+    var listLines: Int = 0
 
     var topRowHeight: CGFloat = 0
     var listItemHeight: CGFloat = 0
@@ -100,7 +144,7 @@ class MenuLayoutView: NSView {
         for view in subviews {
             let isInput = view is NSTextField && !(view.className.contains("NSBox"))
 
-            if listLines != nil, !isInput {
+            if listLines > 0, !isInput {
                 view.frame = NSRect(
                     x: 16, y: listY, width: bounds.width - 32, height: listItemHeight)
                 listY -= listItemHeight
@@ -123,19 +167,19 @@ class MenuLayoutView: NSView {
     }
 }
 
-let containerView = MenuLayoutView()
-containerView.notch = notchRect
-containerView.listLines = listLines
-containerView.topRowHeight = dynamicMenuBarHeight
-containerView.listItemHeight = 24
-containerView.translatesAutoresizingMaskIntoConstraints = false
-visualEffectView.addSubview(containerView)
+let menuLayoutView = MenuLayoutView()
+menuLayoutView.notch = notchRect
+menuLayoutView.listLines = listLines
+menuLayoutView.topRowHeight = dynamicMenuBarHeight
+menuLayoutView.listItemHeight = 24
+menuLayoutView.translatesAutoresizingMaskIntoConstraints = false
+containerView.addSubview(menuLayoutView)
 
 NSLayoutConstraint.activate([
-    containerView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
-    containerView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
-    containerView.topAnchor.constraint(equalTo: visualEffectView.topAnchor),
-    containerView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+    menuLayoutView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+    menuLayoutView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+    menuLayoutView.topAnchor.constraint(equalTo: containerView.topAnchor),
+    menuLayoutView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
 ])
 
 let textField = NSTextField()
@@ -145,18 +189,16 @@ textField.focusRingType = .none
 
 if let text = promptText {
     let placeholderAttributes: [NSAttributedString.Key: Any] = [
-        .foregroundColor: NSColor.secondaryLabelColor,
+        .foregroundColor: normFgColor.withAlphaComponent(0.5),
         .font: NSFont.systemFont(ofSize: 14),
     ]
     textField.placeholderAttributedString = NSAttributedString(
-        string: text,
-        attributes: placeholderAttributes
-    )
+        string: text, attributes: placeholderAttributes)
 }
 
 textField.font = .systemFont(ofSize: 14)
-textField.textColor = .labelColor
-containerView.addSubview(textField)
+textField.textColor = normFgColor
+menuLayoutView.addSubview(textField)
 
 var pipedOptions = ""
 if isatty(STDIN_FILENO) == 0 {
@@ -173,11 +215,11 @@ class MenuState: NSObject, NSTextFieldDelegate {
 
     var selectedIndex = 0
     var visibleStartIndex = 0
-    var listLines: Int?
+    var listLines: Int = 0
 
     weak var container: MenuLayoutView?
 
-    func setup(with options: [String], listLines: Int?, container: MenuLayoutView) {
+    func setup(with options: [String], listLines: Int, container: MenuLayoutView) {
         self.allOptions = options
         self.filteredOptions = options
         self.listLines = listLines
@@ -207,7 +249,6 @@ class MenuState: NSObject, NSTextFieldDelegate {
 
     func moveSelection(by offset: Int) {
         guard !filteredOptions.isEmpty else { return }
-
         selectedIndex += offset
 
         if selectedIndex < 0 {
@@ -216,14 +257,13 @@ class MenuState: NSObject, NSTextFieldDelegate {
             selectedIndex = filteredOptions.count - 1
         }
 
-        if let maxLines = listLines {
+        if listLines > 0 {
             if selectedIndex < visibleStartIndex {
                 visibleStartIndex = selectedIndex
-            } else if selectedIndex >= visibleStartIndex + maxLines {
-                visibleStartIndex = selectedIndex - maxLines + 1
+            } else if selectedIndex >= visibleStartIndex + listLines {
+                visibleStartIndex = selectedIndex - listLines + 1
             }
         }
-
         renderOptions()
     }
 
@@ -237,8 +277,8 @@ class MenuState: NSObject, NSTextFieldDelegate {
         }
 
         var itemsToRender: [(Int, String)] = []
-        if let maxLines = listLines, !filteredOptions.isEmpty {
-            let end = min(visibleStartIndex + maxLines, filteredOptions.count)
+        if listLines > 0, !filteredOptions.isEmpty {
+            let end = min(visibleStartIndex + listLines, filteredOptions.count)
             for i in visibleStartIndex..<end {
                 itemsToRender.append((i, filteredOptions[i]))
             }
@@ -254,8 +294,8 @@ class MenuState: NSObject, NSTextFieldDelegate {
             container.addSubview(optionView)
         }
 
-        if let maxLines = listLines, let window = container.window {
-            let itemsToShow = min(maxLines, filteredOptions.count)
+        if listLines > 0, let window = container.window {
+            let itemsToShow = min(listLines, filteredOptions.count)
             let bottomPadding: CGFloat = itemsToShow > 0 ? 8 : 0
             let newHeight =
                 container.topRowHeight + (CGFloat(itemsToShow) * container.listItemHeight)
@@ -263,18 +303,13 @@ class MenuState: NSObject, NSTextFieldDelegate {
 
             if window.frame.height != newHeight {
                 let screenRect = window.screen?.frame ?? NSScreen.main!.frame
-                let newY = isAtBottom ? screenRect.minY : screenRect.maxY - newHeight
-                
+                let newY = topbar ? (screenRect.maxY - newHeight) : screenRect.minY
+
                 let newRect = NSRect(
-                    x: window.frame.minX,
-                    y: newY,
-                    width: window.frame.width,
-                    height: newHeight
-                )
+                    x: window.frame.minX, y: newY, width: window.frame.width, height: newHeight)
                 window.setFrame(newRect, display: true)
             }
         }
-
         container.needsLayout = true
     }
 
@@ -283,7 +318,14 @@ class MenuState: NSObject, NSTextFieldDelegate {
         box.boxType = .custom
         box.borderWidth = 0
         box.cornerRadius = 4
-        box.fillColor = isSelected ? NSColor.controlAccentColor : NSColor.clear
+
+        let bgColor: NSColor
+        if isSelected {
+            bgColor = NSColor(hex: colors[.sel]?.bg) ?? .controlAccentColor
+        } else {
+            bgColor = NSColor(hex: colors[.norm]?.bg) ?? .clear
+        }
+        box.fillColor = bgColor
 
         let label = NSTextField(labelWithString: text)
         label.isBordered = false
@@ -291,7 +333,14 @@ class MenuState: NSObject, NSTextFieldDelegate {
         label.isSelectable = false
         label.backgroundColor = .clear
         label.font = .systemFont(ofSize: 14, weight: isSelected ? .medium : .regular)
-        label.textColor = isSelected ? .white : .labelColor
+
+        let fgColor: NSColor
+        if isSelected {
+            fgColor = NSColor(hex: colors[.sel]?.fg) ?? .white
+        } else {
+            fgColor = NSColor(hex: colors[.norm]?.fg) ?? .labelColor
+        }
+        label.textColor = fgColor
         label.translatesAutoresizingMaskIntoConstraints = false
 
         box.addSubview(label)
@@ -309,7 +358,7 @@ class MenuState: NSObject, NSTextFieldDelegate {
 
 let menuState = MenuState()
 textField.delegate = menuState
-menuState.setup(with: optionsArray, listLines: listLines, container: containerView)
+menuState.setup(with: optionsArray, listLines: listLines, container: menuLayoutView)
 
 NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
     let isControl = event.modifierFlags.contains(.control)
@@ -326,11 +375,9 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
         app.terminate(nil)
         return nil
     } else if (isControl && event.keyCode == 45) || event.keyCode == 125 {
-        // Ctrl+N OR Down Arrow -> Next item
         menuState.moveSelection(by: 1)
         return nil
     } else if (isControl && event.keyCode == 35) || event.keyCode == 126 {
-        // Ctrl+P OR Up Arrow -> Previous item
         menuState.moveSelection(by: -1)
         return nil
     } else if event.keyCode == 124 {  // Right Arrow
@@ -341,9 +388,7 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             return nil
         }
     } else if event.keyCode == 123 {  // Left Arrow
-        if let editor = window.firstResponder as? NSTextView,
-            editor.selectedRange().location == 0
-        {
+        if let editor = window.firstResponder as? NSTextView, editor.selectedRange().location == 0 {
             menuState.moveSelection(by: -1)
             return nil
         }
