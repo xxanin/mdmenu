@@ -22,7 +22,7 @@ extension NSColor {
 let args = CommandLine.arguments
 
 if args.contains("-v") {
-    print("mdmenu 0.1")
+    print("mdmenu 1.0.0")
     exit(0)
 }
 
@@ -633,7 +633,7 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
         return nil
     }
 
-    // C-y Paste from MacOS clipboard
+    // C-y Paste from macOS clipboard
     if isControl && char == "y" {
         if let editor = window.firstResponder as? NSTextView {
             editor.paste(nil)

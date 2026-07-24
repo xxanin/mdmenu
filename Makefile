@@ -18,7 +18,7 @@ build:
 
 install: all
 	install -d $(DESTDIR)$(PREFIX)/bin
-	install -m 755 $(TARGET) $(DESTDIR)$(DESTDIR)$(PREFIX)/bin/mdmenu
+	install -m 755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/mdmenu
 	install -m 755 mdmenu_path $(DESTDIR)$(BINDIR)/mdmenu_path
 	install -m 755 mdmenu_run $(DESTDIR)$(BINDIR)/mdmenu_run
 
