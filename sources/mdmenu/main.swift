@@ -22,7 +22,7 @@ extension NSColor {
 let args = CommandLine.arguments
 
 if args.contains("-v") {
-    print("true-dmenu 0.1")
+    print("mdmenu 0.1")
     exit(0)
 }
 
@@ -63,6 +63,13 @@ class BorderlessWindow: NSWindow {
     override var canBecomeMain: Bool { return true }
 }
 
+class WindowDelegate: NSObject, NSWindowDelegate {
+    func windowDidResignKey(_ notification: Notification) {
+        exit(1)
+    }
+}
+let windowDelegate = WindowDelegate()
+
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 
@@ -89,6 +96,7 @@ let window = BorderlessWindow(
 
 window.level = .statusBar
 window.isOpaque = false
+window.delegate = windowDelegate
 
 let normBgColor = NSColor(hex: colors[.norm]?.bg)
 let normFgColor = NSColor(hex: colors[.norm]?.fg) ?? .labelColor
@@ -103,10 +111,10 @@ if normBgColor == nil {
     visualEffectView.blendingMode = .behindWindow
     visualEffectView.state = .active
     window.contentView = visualEffectView
-    
+
     containerView.translatesAutoresizingMaskIntoConstraints = false
     visualEffectView.addSubview(containerView)
-    
+
     NSLayoutConstraint.activate([
         containerView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
         containerView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
@@ -200,14 +208,7 @@ textField.font = .systemFont(ofSize: 14)
 textField.textColor = normFgColor
 menuLayoutView.addSubview(textField)
 
-var pipedOptions = ""
-if isatty(STDIN_FILENO) == 0 {
-    let inputData = FileHandle.standardInput.readDataToEndOfFile()
-    if let string = String(data: inputData, encoding: .utf8) {
-        pipedOptions = string.trimmingCharacters(in: .newlines)
-    }
-}
-let optionsArray = pipedOptions.split(whereSeparator: \.isNewline).map(String.init)
+var optionsArray: [String] = []
 
 class MenuState: NSObject, NSTextFieldDelegate {
     var allOptions: [String] = []
@@ -218,33 +219,74 @@ class MenuState: NSObject, NSTextFieldDelegate {
     var listLines: Int = 0
 
     weak var container: MenuLayoutView?
+    weak var textField: NSTextField?
 
-    func setup(with options: [String], listLines: Int, container: MenuLayoutView) {
+    func setup(
+        with options: [String], listLines: Int, container: MenuLayoutView, textField: NSTextField
+    ) {
         self.allOptions = options
         self.filteredOptions = options
         self.listLines = listLines
         self.container = container
+        self.textField = textField
         renderOptions()
     }
 
-    func controlTextDidChange(_ obj: Notification) {
-        guard let textField = obj.object as? NSTextField else { return }
+    func filterOptions(resetSelection: Bool = true) {
+        guard let textField = textField else { return }
         let rawQuery = textField.stringValue
 
         if rawQuery.isEmpty {
             filteredOptions = allOptions
         } else {
-            if caseInsensitive {
-                let lowerQuery = rawQuery.lowercased()
-                filteredOptions = allOptions.filter { $0.lowercased().contains(lowerQuery) }
-            } else {
-                filteredOptions = allOptions.filter { $0.contains(rawQuery) }
+            let tokens = rawQuery.split(separator: " ").map { String($0) }
+
+            var exactAndFullPrefixMatches: [String] = []
+            var tokenPrefixMatches: [String] = []
+            var substringMatches: [String] = []
+
+            let checkQuery = caseInsensitive ? rawQuery.lowercased() : rawQuery
+            let firstToken = tokens.first.map { caseInsensitive ? $0.lowercased() : $0 }
+
+            for option in allOptions {
+                var matchesAll = true
+                let checkOption = caseInsensitive ? option.lowercased() : option
+
+                for token in tokens {
+                    let checkToken = caseInsensitive ? token.lowercased() : token
+                    if !checkOption.contains(checkToken) {
+                        matchesAll = false
+                        break
+                    }
+                }
+
+                if matchesAll {
+                    if checkOption.hasPrefix(checkQuery) {
+                        exactAndFullPrefixMatches.append(option)
+                    } else if let ft = firstToken, checkOption.hasPrefix(ft) {
+                        tokenPrefixMatches.append(option)
+                    } else {
+                        substringMatches.append(option)
+                    }
+                }
             }
+            filteredOptions = exactAndFullPrefixMatches + tokenPrefixMatches + substringMatches
         }
 
-        selectedIndex = 0
-        visibleStartIndex = 0
+        if resetSelection {
+            selectedIndex = 0
+            visibleStartIndex = 0
+        }
         renderOptions()
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        filterOptions(resetSelection: true)
+    }
+
+    func addOptions(_ newOptions: [String]) {
+        allOptions.append(contentsOf: newOptions)
+        filterOptions(resetSelection: false)
     }
 
     func moveSelection(by offset: Int) {
@@ -358,38 +400,263 @@ class MenuState: NSObject, NSTextFieldDelegate {
 
 let menuState = MenuState()
 textField.delegate = menuState
-menuState.setup(with: optionsArray, listLines: listLines, container: menuLayoutView)
+menuState.setup(
+    with: optionsArray, listLines: listLines, container: menuLayoutView, textField: textField)
+
+if isatty(STDIN_FILENO) == 0 {
+    if #available(macOS 12.0, *) {
+        Task {
+            var newOptions: [String] = []
+            var lastUpdate = Date()
+
+            for try await line in FileHandle.standardInput.bytes.lines {
+                newOptions.append(line)
+
+                let now = Date()
+                if now.timeIntervalSince(lastUpdate) > 0.05 {
+                    let chunk = newOptions
+                    newOptions = []
+                    await MainActor.run {
+                        menuState.addOptions(chunk)
+                    }
+                    lastUpdate = now
+                }
+            }
+
+            if !newOptions.isEmpty {
+                let chunk = newOptions
+                await MainActor.run {
+                    menuState.addOptions(chunk)
+                }
+            }
+        }
+    } else {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var newOptions: [String] = []
+            var lastUpdate = Date()
+
+            while let line = readLine(strippingNewline: true) {
+                newOptions.append(line)
+
+                let now = Date()
+                if now.timeIntervalSince(lastUpdate) > 0.05 {
+                    let chunk = newOptions
+                    newOptions = []
+                    DispatchQueue.main.async {
+                        menuState.addOptions(chunk)
+                    }
+                    lastUpdate = now
+                }
+            }
+
+            if !newOptions.isEmpty {
+                let chunk = newOptions
+                DispatchQueue.main.async {
+                    menuState.addOptions(chunk)
+                }
+            }
+        }
+    }
+}
 
 NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
     let isControl = event.modifierFlags.contains(.control)
+    let isShift = event.modifierFlags.contains(.shift)
+    let isOption = event.modifierFlags.contains(.option)
+    let isCommand = event.modifierFlags.contains(.command)
+    let keyCode = event.keyCode
+    let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+    let char = chars.isEmpty ? nil : chars.first
 
-    if event.keyCode == 53 {  // Escape
-        app.terminate(nil)
-        return nil
-    } else if event.keyCode == 36 {  // Enter
-        if !menuState.filteredOptions.isEmpty {
-            print(menuState.filteredOptions[menuState.selectedIndex])
-        } else {
-            print(textField.stringValue)
+    // Command combinations (Cmd-A, Cmd-C, Cmd-V, Cmd-X, Cmd-Z)
+    if isCommand {
+        if char == "a" {
+            if let editor = window.firstResponder as? NSTextView {
+                editor.selectAll(nil)
+            }
+            return nil
+        } else if char == "c" {
+            if let editor = window.firstResponder as? NSTextView {
+                editor.copy(nil)
+            }
+            return nil
+        } else if char == "x" {
+            if let editor = window.firstResponder as? NSTextView {
+                editor.cut(nil)
+                NotificationCenter.default.post(
+                    name: NSControl.textDidChangeNotification, object: textField)
+            }
+            return nil
+        } else if char == "v" {
+            if let editor = window.firstResponder as? NSTextView {
+                editor.paste(nil)
+                NotificationCenter.default.post(
+                    name: NSControl.textDidChangeNotification, object: textField)
+            }
+            return nil
+        } else if char == "z" {
+            if let editor = window.firstResponder as? NSTextView {
+                editor.undoManager?.undo()
+                NotificationCenter.default.post(
+                    name: NSControl.textDidChangeNotification, object: textField)
+            }
+            return nil
         }
-        app.terminate(nil)
+        // Let other command shortcuts fall through
+    }
+
+    // C-c, C-g, Escape (53)
+    if keyCode == 53 || (isControl && (char == "c" || char == "g")) {
+        exit(1)
+    }
+
+    // Return (36), C-j, C-m
+    if keyCode == 36 || (isControl && (char == "j" || char == "m")) {
+        if isControl && keyCode == 36 {  // Ctrl-Return
+            if !menuState.filteredOptions.isEmpty {
+                print(menuState.filteredOptions[menuState.selectedIndex])
+                fflush(stdout)
+            } else {
+                print(textField.stringValue)
+                fflush(stdout)
+            }
+            return nil
+        } else if isShift || (isControl && isShift && (char == "j" || char == "m")) {  // Shift-Return, C-J, C-M
+            print(textField.stringValue)
+            exit(0)
+        } else {
+            if !menuState.filteredOptions.isEmpty {
+                print(menuState.filteredOptions[menuState.selectedIndex])
+            } else {
+                print(textField.stringValue)
+            }
+            exit(0)
+        }
+    }
+
+    // Tab (48), C-i
+    if keyCode == 48 || (isControl && char == "i") {
+        if !menuState.filteredOptions.isEmpty {
+            textField.stringValue = menuState.filteredOptions[menuState.selectedIndex]
+            if let editor = window.firstResponder as? NSTextView {
+                editor.selectedRange = NSRange(location: editor.string.count, length: 0)
+            }
+            NotificationCenter.default.post(
+                name: NSControl.textDidChangeNotification, object: textField)
+        }
         return nil
-    } else if (isControl && event.keyCode == 45) || event.keyCode == 125 {
-        menuState.moveSelection(by: 1)
+    }
+
+    // C-u Delete line left
+    if isControl && char == "u" {
+        if let editor = window.firstResponder as? NSTextView {
+            let range = editor.selectedRange()
+            if range.location > 0 {
+                editor.replaceCharacters(in: NSRange(location: 0, length: range.location), with: "")
+                NotificationCenter.default.post(
+                    name: NSControl.textDidChangeNotification, object: textField)
+            }
+        }
         return nil
-    } else if (isControl && event.keyCode == 35) || event.keyCode == 126 {
+    }
+
+    // C-w Delete word left
+    if isControl && char == "w" {
+        if let editor = window.firstResponder as? NSTextView {
+            let string = editor.string as NSString
+            let range = editor.selectedRange()
+            if range.location > 0 {
+                var searchRange = range.location - 1
+                while searchRange >= 0,
+                    wordDelimiters.contains(
+                        Character(UnicodeScalar(string.character(at: searchRange))!))
+                {
+                    searchRange -= 1
+                }
+                while searchRange >= 0,
+                    !wordDelimiters.contains(
+                        Character(UnicodeScalar(string.character(at: searchRange))!))
+                {
+                    searchRange -= 1
+                }
+                let delLength = range.location - (searchRange + 1)
+                editor.replaceCharacters(
+                    in: NSRange(location: searchRange + 1, length: delLength), with: "")
+                NotificationCenter.default.post(
+                    name: NSControl.textDidChangeNotification, object: textField)
+            }
+        }
+        return nil
+    }
+
+    // C-y Paste from clipboard
+    if isControl && char == "y" {
+        if let editor = window.firstResponder as? NSTextView {
+            editor.paste(nil)
+            NotificationCenter.default.post(
+                name: NSControl.textDidChangeNotification, object: textField)
+        }
+        return nil
+    }
+
+    // Left/Right Word movement: M-b, M-f, Ctrl-Left (123+Ctrl), Ctrl-Right (124+Ctrl)
+    if (isOption && char == "b") || (isControl && keyCode == 123) {
+        if let editor = window.firstResponder as? NSTextView {
+            editor.moveWordLeft(nil)
+        }
+        return nil
+    }
+    if (isOption && char == "f") || (isControl && keyCode == 124) {
+        if let editor = window.firstResponder as? NSTextView {
+            editor.moveWordRight(nil)
+        }
+        return nil
+    }
+
+    // Items Movement
+    // Up: C-p, M-h, UpArrow (126)
+    if (isControl && char == "p") || (isOption && char == "h") || keyCode == 126 {
         menuState.moveSelection(by: -1)
         return nil
-    } else if event.keyCode == 124 {  // Right Arrow
+    }
+    // Down: C-n, M-l, DownArrow (125)
+    if (isControl && char == "n") || (isOption && char == "l") || keyCode == 125 {
+        menuState.moveSelection(by: 1)
+        return nil
+    }
+    // PageUp: M-k, PageUp (116)
+    if (isOption && char == "k") || keyCode == 116 {
+        menuState.moveSelection(by: -(listLines > 0 ? listLines : 5))
+        return nil
+    }
+    // PageDown: M-j, PageDown (121)
+    if (isOption && char == "j" && !isControl) || keyCode == 121 {
+        menuState.moveSelection(by: (listLines > 0 ? listLines : 5))
+        return nil
+    }
+    // Home List: M-g, Home (115)
+    if (!isShift && isOption && char == "g") || keyCode == 115 {
+        menuState.moveSelection(by: -menuState.filteredOptions.count)
+        return nil
+    }
+    // End List: M-G (Shift + Option + g), End (119)
+    if (isShift && isOption && char == "g") || keyCode == 119 {
+        menuState.moveSelection(by: menuState.filteredOptions.count)
+        return nil
+    }
+
+    // Left/Right Arrow fallbacks for items if cursor is at bounds
+    if keyCode == 123 && !isControl {  // Left Arrow
+        if let editor = window.firstResponder as? NSTextView, editor.selectedRange().location == 0 {
+            menuState.moveSelection(by: -1)
+            return nil
+        }
+    }
+    if keyCode == 124 && !isControl {  // Right Arrow
         if let editor = window.firstResponder as? NSTextView,
             editor.selectedRange().location == editor.string.count
         {
             menuState.moveSelection(by: 1)
-            return nil
-        }
-    } else if event.keyCode == 123 {  // Left Arrow
-        if let editor = window.firstResponder as? NSTextView, editor.selectedRange().location == 0 {
-            menuState.moveSelection(by: -1)
             return nil
         }
     }
