@@ -502,7 +502,6 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             }
             return nil
         }
-        // Let other command shortcuts fall through
     }
 
     // C-c, C-g, Escape (53)
@@ -589,7 +588,7 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
         return nil
     }
 
-    // C-y Paste from clipboard
+    // C-y Paste from MacOS clipboard
     if isControl && char == "y" {
         if let editor = window.firstResponder as? NSTextView {
             editor.paste(nil)
@@ -599,7 +598,7 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
         return nil
     }
 
-    // Left/Right Word movement: M-b, M-f, Ctrl-Left (123+Ctrl), Ctrl-Right (124+Ctrl)
+    // Left/Right Word movement: M-b, M-f, Ctrl-Left, Ctrl-Right
     if (isOption && char == "b") || (isControl && keyCode == 123) {
         if let editor = window.firstResponder as? NSTextView {
             editor.moveWordLeft(nil)
@@ -613,33 +612,32 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
         return nil
     }
 
-    // Items Movement
-    // Up: C-p, M-h, UpArrow (126)
+    // Up: C-p, M-h, UpArrow
     if (isControl && char == "p") || (isOption && char == "h") || keyCode == 126 {
         menuState.moveSelection(by: -1)
         return nil
     }
-    // Down: C-n, M-l, DownArrow (125)
+    // Down: C-n, M-l, DownArrow
     if (isControl && char == "n") || (isOption && char == "l") || keyCode == 125 {
         menuState.moveSelection(by: 1)
         return nil
     }
-    // PageUp: M-k, PageUp (116)
+    // PageUp: M-k, PageUp
     if (isOption && char == "k") || keyCode == 116 {
         menuState.moveSelection(by: -(listLines > 0 ? listLines : 5))
         return nil
     }
-    // PageDown: M-j, PageDown (121)
+    // PageDown: M-j, PageDown
     if (isOption && char == "j" && !isControl) || keyCode == 121 {
         menuState.moveSelection(by: (listLines > 0 ? listLines : 5))
         return nil
     }
-    // Home List: M-g, Home (115)
+    // Home List: M-g, Home
     if (!isShift && isOption && char == "g") || keyCode == 115 {
         menuState.moveSelection(by: -menuState.filteredOptions.count)
         return nil
     }
-    // End List: M-G (Shift + Option + g), End (119)
+    // End List: M-G, End
     if (isShift && isOption && char == "g") || keyCode == 119 {
         menuState.moveSelection(by: menuState.filteredOptions.count)
         return nil
