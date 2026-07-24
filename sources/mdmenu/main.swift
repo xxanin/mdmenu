@@ -332,7 +332,7 @@ class MenuState: NSObject, NSTextFieldDelegate {
         label.isEditable = false
         label.isSelectable = false
         label.backgroundColor = .clear
-        label.font = .systemFont(ofSize: 14, weight: isSelected ? .medium : .regular)
+        label.font = .systemFont(ofSize: 14, weight: .regular)
 
         let fgColor: NSColor
         if isSelected {
