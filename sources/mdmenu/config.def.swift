@@ -5,7 +5,7 @@ import Foundation
 var topbar: Bool = true // -b option; if false, dmenu appears at bottom
 // -fn option overrides fonts; default system font or specified
 var fonts: [String] = [
-    "monospace:size=10"
+    ".AppleSystemUIFont:size=14"
 ]
 var promptText: String? = nil // -p option; prompt to the left of input field
 enum Scheme { case norm, sel, out }

@@ -57,6 +57,50 @@ if args.contains("-i") {
 if let mIndex = args.firstIndex(of: "-m"), mIndex + 1 < args.count, let m = Int(args[mIndex + 1]) {
     monitorIndex = m
 }
+if let fnIndex = args.firstIndex(of: "-fn"), fnIndex + 1 < args.count {
+    fonts = [args[fnIndex + 1]]
+}
+
+func parseFont(from string: String) -> NSFont? {
+    var fontName = ""
+    var fontSize: CGFloat = 14.0
+
+    if let size = Double(string) {
+        return NSFont.systemFont(ofSize: CGFloat(size))
+    }
+
+    let parts = string.components(separatedBy: ":")
+    if let first = parts.first, !first.isEmpty {
+        fontName = first
+    }
+
+    for part in parts.dropFirst() {
+        if part.hasPrefix("size=") {
+            let sizeStr = part.dropFirst(5)
+            if let size = Double(sizeStr) {
+                fontSize = CGFloat(size)
+            }
+        }
+    }
+
+    if fontName.lowercased() == "monospace" {
+        return NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    }
+
+    if !fontName.isEmpty, let font = NSFont(name: fontName, size: fontSize) {
+        return font
+    }
+
+    return nil
+}
+
+var menuFont: NSFont = NSFont.systemFont(ofSize: 14)
+for fontStr in fonts {
+    if let font = parseFont(from: fontStr) {
+        menuFont = font
+        break
+    }
+}
 
 class BorderlessWindow: NSWindow {
     override var canBecomeKey: Bool { return true }
@@ -158,7 +202,7 @@ class MenuLayoutView: NSView {
                 listY -= listItemHeight
             } else {
                 let width = isInput ? 250 : view.fittingSize.width
-                let height = isInput ? 22 : view.fittingSize.height
+                let height = view.fittingSize.height
 
                 if let notch = notch {
                     let expectedMaxX = currentX + width
@@ -179,7 +223,8 @@ let menuLayoutView = MenuLayoutView()
 menuLayoutView.notch = notchRect
 menuLayoutView.listLines = listLines
 menuLayoutView.topRowHeight = dynamicMenuBarHeight
-menuLayoutView.listItemHeight = 24
+let fontHeight = ceil(menuFont.ascender - menuFont.descender + menuFont.leading)
+menuLayoutView.listItemHeight = max(24, fontHeight + 6)
 menuLayoutView.translatesAutoresizingMaskIntoConstraints = false
 containerView.addSubview(menuLayoutView)
 
@@ -198,13 +243,13 @@ textField.focusRingType = .none
 if let text = promptText {
     let placeholderAttributes: [NSAttributedString.Key: Any] = [
         .foregroundColor: normFgColor.withAlphaComponent(0.5),
-        .font: NSFont.systemFont(ofSize: 14),
+        .font: menuFont,
     ]
     textField.placeholderAttributedString = NSAttributedString(
         string: text, attributes: placeholderAttributes)
 }
 
-textField.font = .systemFont(ofSize: 14)
+textField.font = menuFont
 textField.textColor = normFgColor
 menuLayoutView.addSubview(textField)
 
@@ -374,7 +419,7 @@ class MenuState: NSObject, NSTextFieldDelegate {
         label.isEditable = false
         label.isSelectable = false
         label.backgroundColor = .clear
-        label.font = .systemFont(ofSize: 14, weight: .regular)
+        label.font = menuFont
 
         let fgColor: NSColor
         if isSelected {
