@@ -12,6 +12,8 @@ Install mdmenu to your system by running:
 
     sudo make clean install
 
+By default, a `dmenu` symlink is created pointing to `mdmenu`. This can be disabled by setting `SYMLINK_DMENU = 0` in `config.mk`.
+
 ## Configuration
 
 The configuration of mdmenu is done by editing `sources/mdmenu/config.swift` and (re)compiling the source code. See `config.def.swift` for the default values.
