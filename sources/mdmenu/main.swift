@@ -102,6 +102,10 @@ for fontStr in fonts {
     }
 }
 
+func optionWidth(_ text: String) -> CGFloat {
+    ceil((text as NSString).size(withAttributes: [.font: menuFont]).width) + 20
+}
+
 class BorderlessWindow: NSWindow {
     override var canBecomeKey: Bool { return true }
     override var canBecomeMain: Bool { return true }
@@ -190,6 +194,32 @@ class MenuLayoutView: NSView {
     var topRowHeight: CGFloat = 0
     var listItemHeight: CGFloat = 0
 
+    let inputWidth: CGFloat = 250
+    let arrowWidth = optionWidth("<")
+
+    private func originX(for width: CGFloat, at x: CGFloat) -> CGFloat {
+        if let notch = notch, x + width > notch.minX, x < notch.maxX {
+            return notch.maxX + spacing
+        }
+        return x
+    }
+
+    func fitCount(_ texts: ArraySlice<String>) -> Int {
+        let width = window?.frame.width ?? bounds.width
+        let limit = width - 16 - arrowWidth - spacing
+        var x = originX(for: inputWidth, at: 16) + inputWidth + spacing
+        x = originX(for: arrowWidth, at: x) + arrowWidth + spacing
+        var count = 0
+        for text in texts {
+            let w = optionWidth(text)
+            x = originX(for: w, at: x) + w
+            if x > limit { break }
+            x += spacing
+            count += 1
+        }
+        return max(count, 1)
+    }
+
     override func layout() {
         super.layout()
         var currentX: CGFloat = 16
@@ -203,15 +233,9 @@ class MenuLayoutView: NSView {
                     x: 16, y: listY, width: bounds.width - 32, height: listItemHeight)
                 listY -= listItemHeight
             } else {
-                let width = isInput ? 250 : view.fittingSize.width
+                let width = isInput ? inputWidth : view.frame.width
                 let height = view.fittingSize.height
-
-                if let notch = notch {
-                    let expectedMaxX = currentX + width
-                    if expectedMaxX > notch.minX && currentX < notch.maxX {
-                        currentX = notch.maxX + spacing
-                    }
-                }
+                currentX = originX(for: width, at: currentX)
 
                 let viewY = bounds.height - topRowHeight + (topRowHeight - height) / 2
                 view.frame = NSRect(x: currentX, y: viewY, width: width, height: height)
@@ -351,8 +375,45 @@ class MenuState: NSObject, NSTextFieldDelegate {
             } else if selectedIndex >= visibleStartIndex + listLines {
                 visibleStartIndex = selectedIndex - listLines + 1
             }
+        } else {
+            while selectedIndex < visibleStartIndex {
+                visibleStartIndex = previousPageStart(visibleStartIndex)
+            }
+            while selectedIndex >= pageEnd(visibleStartIndex) {
+                visibleStartIndex = pageEnd(visibleStartIndex)
+            }
         }
         renderOptions()
+    }
+
+    func movePage(_ direction: Int) {
+        if listLines > 0 {
+            moveSelection(by: direction * listLines)
+            return
+        }
+        if direction > 0 {
+            let end = pageEnd(visibleStartIndex)
+            guard end < filteredOptions.count else { return }
+            visibleStartIndex = end
+        } else {
+            guard visibleStartIndex > 0 else { return }
+            visibleStartIndex = previousPageStart(visibleStartIndex)
+        }
+        selectedIndex = visibleStartIndex
+        renderOptions()
+    }
+
+    private func pageEnd(_ start: Int) -> Int {
+        guard let container = container, start < filteredOptions.count else { return start }
+        return start + container.fitCount(filteredOptions[start...])
+    }
+
+    private func previousPageStart(_ start: Int) -> Int {
+        var s = start - 1
+        while s > 0, pageEnd(s - 1) >= start {
+            s -= 1
+        }
+        return s
     }
 
     private func renderOptions() {
@@ -364,22 +425,20 @@ class MenuState: NSObject, NSTextFieldDelegate {
             }
         }
 
-        var itemsToRender: [(Int, String)] = []
-        if listLines > 0, !filteredOptions.isEmpty {
-            let end = min(visibleStartIndex + listLines, filteredOptions.count)
-            for i in visibleStartIndex..<end {
-                itemsToRender.append((i, filteredOptions[i]))
-            }
-        } else {
-            for (i, opt) in filteredOptions.enumerated() {
-                itemsToRender.append((i, opt))
-            }
-        }
+        let end =
+            listLines > 0
+            ? min(visibleStartIndex + listLines, filteredOptions.count)
+            : pageEnd(visibleStartIndex)
 
-        for (originalIndex, optionText) in itemsToRender {
-            let optionView = createOptionView(
-                text: optionText, isSelected: originalIndex == selectedIndex)
-            container.addSubview(optionView)
+        if listLines == 0, visibleStartIndex > 0 {
+            container.addSubview(createOptionView(text: "<", isSelected: false))
+        }
+        for i in visibleStartIndex..<max(end, visibleStartIndex) {
+            container.addSubview(
+                createOptionView(text: filteredOptions[i], isSelected: i == selectedIndex))
+        }
+        if listLines == 0, end < filteredOptions.count {
+            container.addSubview(createOptionView(text: ">", isSelected: false))
         }
 
         if listLines > 0, let window = container.window {
@@ -406,6 +465,7 @@ class MenuState: NSObject, NSTextFieldDelegate {
         box.boxType = .custom
         box.borderWidth = 0
         box.cornerRadius = 4
+        box.frame.size.width = optionWidth(text)
 
         let bgColor: NSColor
         if isSelected {
@@ -670,12 +730,12 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
     }
     // PageUp: M-k, PageUp
     if (isOption && char == "k") || keyCode == 116 {
-        menuState.moveSelection(by: -(listLines > 0 ? listLines : 5))
+        menuState.movePage(-1)
         return nil
     }
     // PageDown: M-j, PageDown
     if (isOption && char == "j" && !isControl) || keyCode == 121 {
-        menuState.moveSelection(by: (listLines > 0 ? listLines : 5))
+        menuState.movePage(1)
         return nil
     }
     // Home List: M-g, Home
