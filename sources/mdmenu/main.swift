@@ -673,14 +673,12 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if range.location > 0 {
                 var searchRange = range.location - 1
                 while searchRange >= 0,
-                    wordDelimiters.contains(
-                        Character(UnicodeScalar(string.character(at: searchRange))!))
+                    wordDelimiters.utf16.contains(string.character(at: searchRange))
                 {
                     searchRange -= 1
                 }
                 while searchRange >= 0,
-                    !wordDelimiters.contains(
-                        Character(UnicodeScalar(string.character(at: searchRange))!))
+                    !wordDelimiters.utf16.contains(string.character(at: searchRange))
                 {
                     searchRange -= 1
                 }
