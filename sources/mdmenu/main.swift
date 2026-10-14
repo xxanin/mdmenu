@@ -20,45 +20,35 @@ extension NSColor {
 }
 
 let args = CommandLine.arguments
-
-if args.contains("-v") {
-    print("mdmenu 1.0.0")
-    exit(0)
-}
-
-if let pIndex = args.firstIndex(of: "-p"), pIndex + 1 < args.count {
-    promptText = args[pIndex + 1]
-}
-if let lIndex = args.firstIndex(of: "-l"), lIndex + 1 < args.count,
-    let lines = Int(args[lIndex + 1])
-{
-    listLines = lines
-}
-
-if let nbIndex = args.firstIndex(of: "-nb"), nbIndex + 1 < args.count {
-    colors[.norm] = (fg: colors[.norm]?.fg ?? "", bg: args[nbIndex + 1])
-}
-if let sbIndex = args.firstIndex(of: "-sb"), sbIndex + 1 < args.count {
-    colors[.sel] = (fg: colors[.sel]?.fg ?? "", bg: args[sbIndex + 1])
-}
-if let nfIndex = args.firstIndex(of: "-nf"), nfIndex + 1 < args.count {
-    colors[.norm] = (fg: args[nfIndex + 1], bg: colors[.norm]?.bg ?? "")
-}
-if let sfIndex = args.firstIndex(of: "-sf"), sfIndex + 1 < args.count {
-    colors[.sel] = (fg: args[sfIndex + 1], bg: colors[.sel]?.bg ?? "")
-}
-
-if args.contains("-b") {
-    topbar = false
-}
-if args.contains("-i") {
-    caseInsensitive = true
-}
-if let mIndex = args.firstIndex(of: "-m"), mIndex + 1 < args.count, let m = Int(args[mIndex + 1]) {
-    monitorIndex = m
-}
-if let fnIndex = args.firstIndex(of: "-fn"), fnIndex + 1 < args.count {
-    fonts = [args[fnIndex + 1]]
+var argIndex = 1
+while argIndex < args.count {
+    let arg = args[argIndex]
+    switch arg {
+    case "-v":
+        print("mdmenu 1.0.0")
+        exit(0)
+    case "-b":
+        topbar = false
+    case "-i":
+        caseInsensitive = true
+    case "-l", "-m", "-p", "-fn", "-nb", "-nf", "-sb", "-sf":
+        guard argIndex + 1 < args.count else { break }
+        argIndex += 1
+        let value = args[argIndex]
+        switch arg {
+        case "-l": listLines = Int(value) ?? listLines
+        case "-m": monitorIndex = Int(value)
+        case "-p": promptText = value
+        case "-fn": fonts = [value]
+        case "-nb": colors[.norm] = (fg: colors[.norm]?.fg ?? "", bg: value)
+        case "-nf": colors[.norm] = (fg: value, bg: colors[.norm]?.bg ?? "")
+        case "-sb": colors[.sel] = (fg: colors[.sel]?.fg ?? "", bg: value)
+        default: colors[.sel] = (fg: value, bg: colors[.sel]?.bg ?? "")
+        }
+    default:
+        break
+    }
+    argIndex += 1
 }
 
 func parseFont(from string: String) -> NSFont? {
