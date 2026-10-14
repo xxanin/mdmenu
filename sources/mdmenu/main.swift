@@ -125,8 +125,10 @@ if let mIndex = monitorIndex, mIndex >= 0, mIndex < screens.count {
 }
 
 let screenFrame = activeScreen.frame
-let dynamicMenuBarHeight = screenFrame.maxY - activeScreen.visibleFrame.maxY
-let windowHeight: CGFloat = dynamicMenuBarHeight
+let fontHeight = ceil(menuFont.ascender - menuFont.descender + menuFont.leading)
+let listItemHeight = max(24, fontHeight + 6)
+let menuBarHeight = screenFrame.maxY - activeScreen.visibleFrame.maxY
+let windowHeight = max(menuBarHeight, listItemHeight)
 
 let initialY = topbar ? (screenFrame.maxY - windowHeight) : screenFrame.minY
 
@@ -222,9 +224,8 @@ class MenuLayoutView: NSView {
 let menuLayoutView = MenuLayoutView()
 menuLayoutView.notch = notchRect
 menuLayoutView.listLines = listLines
-menuLayoutView.topRowHeight = dynamicMenuBarHeight
-let fontHeight = ceil(menuFont.ascender - menuFont.descender + menuFont.leading)
-menuLayoutView.listItemHeight = max(24, fontHeight + 6)
+menuLayoutView.topRowHeight = windowHeight
+menuLayoutView.listItemHeight = listItemHeight
 menuLayoutView.translatesAutoresizingMaskIntoConstraints = false
 containerView.addSubview(menuLayoutView)
 
