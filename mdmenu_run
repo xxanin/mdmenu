@@ -1,20 +1,19 @@
 #!/bin/sh
 
 tmpfile=$(mktemp)
+trap 'rm -f "$tmpfile"' EXIT
 mdmenu_path > "$tmpfile"
 
 choice=$(cut -f1 "$tmpfile" | mdmenu -i "$@")
 
 [ -z "$choice" ] && exit 0
 
-full_path=$(grep -m1 "^$choice" "$tmpfile" | cut -f2)
-
-rm "$tmpfile"
+full_path=$(c="$choice" awk -F '\t' '$1 == ENVIRON["c"] { print $2; exit }' "$tmpfile")
 
 if [ -d "$full_path" ]; then
     open "$full_path"
 elif [ -f "$full_path" ]; then
     "$full_path" &
 else
-    ${SHELL:-"/bin/sh"} -c "$full_path" &
+    ${SHELL:-"/bin/sh"} -c "$choice" &
 fi
