@@ -301,7 +301,7 @@ class MenuState: NSObject, NSTextFieldDelegate {
         } else {
             let tokens = rawQuery.split(separator: " ").map { String($0) }
 
-            var exactAndFullPrefixMatches: [String] = []
+            var exactMatches: [String] = []
             var tokenPrefixMatches: [String] = []
             var substringMatches: [String] = []
 
@@ -321,8 +321,8 @@ class MenuState: NSObject, NSTextFieldDelegate {
                 }
 
                 if matchesAll {
-                    if checkOption.hasPrefix(checkQuery) {
-                        exactAndFullPrefixMatches.append(option)
+                    if checkOption == checkQuery {
+                        exactMatches.append(option)
                     } else if let ft = firstToken, checkOption.hasPrefix(ft) {
                         tokenPrefixMatches.append(option)
                     } else {
@@ -330,7 +330,7 @@ class MenuState: NSObject, NSTextFieldDelegate {
                     }
                 }
             }
-            filteredOptions = exactAndFullPrefixMatches + tokenPrefixMatches + substringMatches
+            filteredOptions = exactMatches + tokenPrefixMatches + substringMatches
         }
 
         if resetSelection {
