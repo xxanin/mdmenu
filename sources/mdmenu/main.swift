@@ -119,7 +119,7 @@ class WindowDelegate: NSObject, NSWindowDelegate {
 let windowDelegate = WindowDelegate()
 
 let app = NSApplication.shared
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(.accessory)
 
 let screens = NSScreen.screens
 var activeScreen = NSScreen.main ?? screens.first!
