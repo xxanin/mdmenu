@@ -1,13 +1,19 @@
 #!/bin/sh
 
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/mdmenu_run"
+stale=$(IFS=:; find $PATH /Applications "$HOME/Applications" -maxdepth 0 -newer "$cache" 2>/dev/null)
+
+if [ -f "$cache" ] && [ -z "$stale" ]; then
+  cat "$cache"
+  exit
+fi
+
+mkdir -p "${cache%/*}"
 (
   mdfind 'kMDItemContentType == "com.apple.application-bundle"' | \
-  grep -vE '^/System/Library|^/Library' | \
-  while read -r line; do
-    name=$(basename "$line" .app)
-    printf "%s\t%s\n" "$name" "$line"
-  done
-  
-  echo "$PATH" | tr ':' '\n' | xargs -I {} find {} -maxdepth 1 -executable -type f 2>/dev/null | \
-  xargs -n 1 bash -c 'printf "%s\t%s\n" "$(basename "$1")" "$1"' _
-) | sort -u
+  grep -vE '^/System/Library|^/Library'
+
+  IFS=:
+  find -L $PATH -maxdepth 1 -type f -perm +111 2>/dev/null
+) | awk '{ n = $0; sub(/.*\//, "", n); sub(/\.app$/, "", n); if (!seen[n]++) print n "\t" $0 }' | \
+sort -u | tee "$cache"
